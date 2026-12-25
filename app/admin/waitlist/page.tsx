@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -18,7 +18,7 @@ import {
   fetchApplicantHistory,
   updateApplicantModeration,
 } from '@/lib/services/waitlist.service';
-import { convertToDate, escapeCsvCell, formatFirestoreDate, formatRelativeTime } from '@/lib/crypto-utils';
+import { escapeCsvCell, formatFirestoreDate, formatRelativeTime } from '@/lib/crypto-utils';
 import {
   WAITLIST_ROLES,
   WAITLIST_STATUSES,
@@ -92,7 +92,7 @@ export default function AdminWaitlistPage() {
 
       let matchD = true;
       if (now > 0) {
-        const createdMs = convertToDate(a.createdAt)?.getTime() ?? 0;
+        const createdMs = a.createdAt?.toMillis?.() ?? 0;
         if (dateFilter === 'TODAY') matchD = createdMs >= startOfToday.getTime();
         else if (dateFilter === '7D') matchD = createdMs >= now - 7 * 86_400_000;
         else if (dateFilter === '30D') matchD = createdMs >= now - 30 * 86_400_000;
@@ -247,7 +247,7 @@ export default function AdminWaitlistPage() {
   };
 
   const statusTone = (status: WaitlistStatus) => {
-    if (status === 'Accepted') return 'text-success';
+    if (status === 'Verified') return 'text-success';
     if (status === 'Rejected') return 'text-error';
     if (status === 'Under Review') return 'text-secondary';
     return 'text-warning';
@@ -261,7 +261,7 @@ export default function AdminWaitlistPage() {
             Waitlist Management
           </h1>
           <p className="font-body text-sm text-on-surface-variant">
-            Review, filter, accept, reject, and export registered waitlist applicants.
+            Review, filter, verify, and export registered waitlist applicants.
           </p>
         </div>
 
@@ -363,10 +363,10 @@ export default function AdminWaitlistPage() {
             <button
               type="button"
               disabled={saving}
-              onClick={() => handleBulk('Accepted')}
+              onClick={() => handleBulk('Verified')}
               className="px-3 py-1.5 rounded bg-success-container border border-success/40 text-on-success-container text-xs font-medium cursor-pointer"
             >
-              Accept Selected
+              Verify Selected
             </button>
             <button
               type="button"
@@ -463,7 +463,7 @@ export default function AdminWaitlistPage() {
                       {a.email}
                     </td>
                     <td className="px-4 py-3 font-body text-xs text-on-surface-variant">
-                      {a.organization || 'â€”'}
+                      {a.organization || '—'}
                     </td>
                     <td className="px-4 py-3 font-body text-xs text-on-surface">{a.role}</td>
                     <td className="px-4 py-3 font-mono text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
@@ -556,7 +556,7 @@ export default function AdminWaitlistPage() {
               <div className="rounded bg-surface-container-low border border-outline-variant p-3">
                 <p className="font-label text-[11px] text-on-surface-variant">Organization</p>
                 <p className="font-body text-xs text-on-surface mt-0.5">
-                  {drawerApplicant.organization || 'â€”'}
+                  {drawerApplicant.organization || '—'}
                 </p>
               </div>
               <div className="rounded bg-surface-container-low border border-outline-variant p-3">
@@ -619,7 +619,7 @@ export default function AdminWaitlistPage() {
                   onClick={() => handleModeration('Verified')}
                   className="py-2 rounded bg-success-container text-on-success-container border border-success/40 font-label text-xs font-medium hover:opacity-90 cursor-pointer"
                 >
-                  Accept Applicant
+                  Verify Applicant
                 </button>
                 <button
                   type="button"
@@ -698,11 +698,11 @@ export default function AdminWaitlistPage() {
                       className="rounded bg-surface-container-low border border-outline-variant p-2.5 text-xs"
                     >
                       <p className="text-on-surface">
-                        {ev.previousStatus} â†’ <strong>{ev.newStatus}</strong>
+                        {ev.previousStatus} → <strong>{ev.newStatus}</strong>
                       </p>
                       {ev.reason && <p className="text-on-surface-variant mt-0.5">{ev.reason}</p>}
                       <p className="text-[11px] text-on-surface-variant mt-1">
-                        {formatRelativeTime(ev.timestamp)} Â· {ev.adminEmail}
+                        {formatRelativeTime(ev.timestamp)} · {ev.adminEmail}
                       </p>
                     </li>
                   ))}
@@ -746,4 +746,3 @@ export default function AdminWaitlistPage() {
     </AdminShell>
   );
 }
-

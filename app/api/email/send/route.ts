@@ -1,7 +1,7 @@
-
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
+import firebaseConfig from '@/firebase-applet-config.json';
 
 const sendEmailSchema = z.object({
   mode: z.enum(['waitlist_confirmation', 'broadcast_batch', 'test_email']),
@@ -21,6 +21,7 @@ const sendEmailSchema = z.object({
   includeUnsubscribe: z.boolean().optional().default(true),
 });
 
+// Simple per-instance rate limiter for public confirmation route
 const recentConfirmations = new Map<string, number>();
 
 function escapeHtml(str: string): string {
@@ -42,14 +43,10 @@ function buildHtmlEmail(params: {
 }): string {
   const safeSubject = escapeHtml(params.subject);
   const safeBody = escapeHtml(params.bodyText).replace(/\n/g, '<br/>');
-  const safeGreeting = params.recipientName
-    ? `Hi ${escapeHtml(params.recipientName)},`
-    : 'Hello,';
-
+  const safeGreeting = params.recipientName ? `Hi ${escapeHtml(params.recipientName)},` : 'Hello,';
   const refBlock = params.referenceId
     ? `<div style="margin:20px 0;padding:12px 16px;background:#101A2E;border:1px solid #263552;border-radius:8px;font-family:monospace;color:#00D9FF;">Reference ID: ${escapeHtml(params.referenceId)}</div>`
     : '';
-
   const unsubBlock = params.includeUnsubscribe
     ? `<p style="margin-top:24px;font-size:12px;color:#9BA9C0;">You can manage email preferences or check status at <a href="${escapeHtml(params.appUrl)}/status" style="color:#3987FF;">${escapeHtml(params.appUrl)}/status</a>.</p>`
     : '';
@@ -68,29 +65,25 @@ function buildHtmlEmail(params: {
   </div>`;
 }
 
-// Verify the MongoDB session and admin permissions through Express.
-async function verifyAdminSession(req: NextRequest): Promise<number> {
-  const cookie = req.headers.get('cookie');
-
-  if (!cookie) {
-    return 401;
-  }
-
-  const apiBaseUrl =
-    process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-
+async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; email: string } | null> {
   try {
-    const response = await fetch(`${apiBaseUrl}/api/admin/me`, {
-      method: 'GET',
-      headers: {
-        cookie,
-      },
-      cache: 'no-store',
-    });
-
-    return response.ok ? 200 : response.status;
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
+        firebaseConfig.apiKey
+      )}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const user = data?.users?.[0];
+    if (!user || !user.emailVerified) return null;
+    return { uid: user.localId, email: String(user.email || '').toLowerCase() };
   } catch {
-    return 503;
+    return null;
   }
 }
 
@@ -98,7 +91,6 @@ export async function POST(req: NextRequest) {
   try {
     const json = await req.json();
     const parsed = sendEmailSchema.safeParse(json);
-
     if (!parsed.success) {
       return NextResponse.json(
         { error: 'Invalid email payload', details: parsed.error.flatten() },
@@ -106,55 +98,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const {
-      mode,
-      subject,
-      bodyText,
-      recipients,
-      includeUnsubscribe,
-    } = parsed.data;
+    const { mode, subject, bodyText, recipients, includeUnsubscribe } = parsed.data;
 
     if (mode === 'broadcast_batch' || mode === 'test_email') {
-      const authStatus = await verifyAdminSession(req);
-
-      if (authStatus !== 200) {
-        if (authStatus === 401 || authStatus === 403) {
-          return NextResponse.json(
-            { error: 'Admin authentication required.' },
-            { status: authStatus }
-          );
-        }
-
-        return NextResponse.json(
-          { error: 'Unable to verify admin session.' },
-          { status: 503 }
-        );
+      const authHeader = req.headers.get('authorization') || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!token) {
+        return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+      }
+      const verifiedUser = await verifyFirebaseIdToken(token);
+      if (!verifiedUser) {
+        return NextResponse.json({ error: 'Invalid or expired session token' }, { status: 403 });
       }
     } else {
+      // Public waitlist confirmation: enforce 1 recipient & rate limit
       if (recipients.length !== 1) {
-        return NextResponse.json(
-          { error: 'Single recipient required' },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: 'Single recipient required' }, { status: 400 });
       }
-
       const targetEmail = recipients[0].email.toLowerCase();
       const lastSent = recentConfirmations.get(targetEmail) || 0;
-
       if (Date.now() - lastSent < 60_000) {
         return NextResponse.json({
           smtpConfigured: false,
-          results: [
-            {
-              recipientId: recipients[0].id,
-              recipientEmail: targetEmail,
-              status: 'pending',
-              lastError: 'Rate limited',
-            },
-          ],
+          results: [{ recipientId: recipients[0].id, recipientEmail: targetEmail, status: 'pending', lastError: 'Rate limited' }],
         });
       }
-
       recentConfirmations.set(targetEmail, Date.now());
     }
 
@@ -162,17 +130,13 @@ export async function POST(req: NextRequest) {
     const port = Number(process.env.SMTP_PORT || '587');
     const user = process.env.SMTP_USER?.trim() || '';
     const pass = process.env.SMTP_PASSWORD?.trim() || '';
-    const from =
-      process.env.EMAIL_FROM?.trim() ||
-      'LeedScout <updates@leedscout.dev>';
-    const appUrl =
-      process.env.APP_URL?.trim() || 'https://leedscout.dev';
+    const from = process.env.EMAIL_FROM?.trim() || 'LeedScout <updates@leedscout.dev>';
+    const appUrl = process.env.APP_URL?.trim() || 'https://leedscout.dev';
 
     if (!host || !user || !pass) {
       return NextResponse.json({
         smtpConfigured: false,
-        message:
-          'SMTP credentials are not configured in server environment variables.',
+        message: 'SMTP credentials are not configured in server environment variables.',
         results: recipients.map((r) => ({
           recipientId: r.id,
           recipientEmail: r.email,
@@ -212,7 +176,6 @@ export async function POST(req: NextRequest) {
             appUrl,
           }),
         });
-
         results.push({
           recipientId: r.id,
           recipientEmail: r.email,
@@ -233,9 +196,6 @@ export async function POST(req: NextRequest) {
       results,
     });
   } catch {
-    return NextResponse.json(
-      { error: 'Unable to process email dispatch' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Unable to process email dispatch' }, { status: 500 });
   }
 }

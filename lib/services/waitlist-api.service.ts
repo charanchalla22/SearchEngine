@@ -21,7 +21,7 @@ export const waitlistApiService = {
     if (isDevMockEnabled()) return devMockWaitlistAdapter.join(input);
     return apiRequest<WaitlistJoinResponse>('/api/waitlist/join', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: input,
       signal,
     });
   },
@@ -31,6 +31,7 @@ export const waitlistApiService = {
     return apiRequest<WaitlistStatusData>('/api/waitlist/status', {
       method: 'GET',
       signal,
+      notifyOnUnauthorized: true,
     });
   },
 };

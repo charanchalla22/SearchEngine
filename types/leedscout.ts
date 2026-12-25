@@ -1,5 +1,5 @@
-﻿
 import { z } from 'zod';
+import type { Timestamp } from 'firebase/firestore';
 
 export const WAITLIST_ROLES = [
   'Developer',
@@ -23,7 +23,6 @@ export const WAITLIST_STATUSES = [
   'Pending',
   'Under Review',
   'Verified',
-  'Accepted',
   'Rejected',
   'Info Requested',
 ] as const;
@@ -68,9 +67,6 @@ export type RoadmapStatus = (typeof ROADMAP_STATUSES)[number];
 export type BroadcastAudience = (typeof BROADCAST_AUDIENCES)[number];
 export type BroadcastStatus = (typeof BROADCAST_STATUSES)[number];
 
-// MongoDB date values
-export type DatabaseDate = Date | string | null;
-
 export interface EmailPreferences {
   essential: boolean;
   roadmap: boolean;
@@ -92,8 +88,8 @@ export interface WaitlistApplicant {
   adminNotes: string;
   registrationSource: string;
   emailPreferences: EmailPreferences;
-  createdAt: DatabaseDate;
-  updatedAt: DatabaseDate;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export interface WaitlistLookup {
@@ -103,8 +99,8 @@ export interface WaitlistLookup {
   status: WaitlistStatus;
   emailVerified: boolean;
   emailPreferences: EmailPreferences;
-  createdAt: DatabaseDate;
-  updatedAt: DatabaseDate;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export interface StatusHistoryEvent {
@@ -114,7 +110,7 @@ export interface StatusHistoryEvent {
   adminUid: string;
   adminEmail: string;
   reason: string;
-  timestamp: DatabaseDate;
+  timestamp: Timestamp | null;
 }
 
 export interface AnnouncementItem {
@@ -126,11 +122,11 @@ export interface AnnouncementItem {
   category: AnnouncementCategory;
   coverImage?: string;
   status: AnnouncementStatus;
-  publishedAt: DatabaseDate;
+  publishedAt: Timestamp | null;
   authorUid: string;
   authorName: string;
-  createdAt: DatabaseDate;
-  updatedAt: DatabaseDate;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export interface RoadmapMilestone {
@@ -142,8 +138,8 @@ export interface RoadmapMilestone {
   expectedDate: string;
   displayOrder: number;
   isPublished: boolean;
-  createdAt: DatabaseDate;
-  updatedAt: DatabaseDate;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export interface BroadcastCampaign {
@@ -161,12 +157,12 @@ export interface BroadcastCampaign {
   status: BroadcastStatus;
   publishToUpdates: boolean;
   includeUnsubscribe: boolean;
-  scheduledAt: DatabaseDate;
-  completedAt: DatabaseDate;
+  scheduledAt: Timestamp | null;
+  completedAt: Timestamp | null;
   createdByUid: string;
   createdByName: string;
-  createdAt: DatabaseDate;
-  updatedAt: DatabaseDate;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export interface EmailLogEntry {
@@ -177,8 +173,8 @@ export interface EmailLogEntry {
   status: 'sent' | 'failed' | 'pending' | 'skipped_unsubscribed';
   attempts: number;
   lastError: string;
-  sentAt: DatabaseDate;
-  createdAt: DatabaseDate;
+  sentAt: Timestamp | null;
+  createdAt: Timestamp | null;
 }
 
 export interface ActivityLogEntry {
@@ -189,7 +185,7 @@ export interface ActivityLogEntry {
   entityType: 'waitlist' | 'announcement' | 'broadcast' | 'roadmap' | 'settings' | 'auth';
   entityId: string;
   details: string;
-  timestamp: DatabaseDate;
+  timestamp: Timestamp | null;
 }
 
 export interface AdminProfile {
@@ -199,9 +195,9 @@ export interface AdminProfile {
   role: 'super_admin' | 'operator';
   isActive: boolean;
   notifyOnSpike: boolean;
-  lastLoginAt: DatabaseDate;
-  createdAt: DatabaseDate;
-  updatedAt: DatabaseDate;
+  lastLoginAt: Timestamp | null;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }
 
 export interface PlatformSettings {
@@ -209,7 +205,7 @@ export interface PlatformSettings {
   dailyQuotaLimit: number;
   dailyEmailsSent: number;
   notifyOnSpike: boolean;
-  updatedAt: DatabaseDate;
+  updatedAt: Timestamp | null;
 }
 
 export const waitlistRegistrationSchema = z.object({
@@ -227,6 +223,8 @@ export const announcementFormSchema = z.object({
   shortDescription: z.string().trim().min(5, 'Summary must be at least 5 characters.').max(400),
   content: z.string().trim().min(10, 'Content must be at least 10 characters.').max(10000),
   category: z.enum(ANNOUNCEMENT_CATEGORIES),
+  coverImage: z.string().trim().max(500).optional().default(''),
+  status: z.enum(ANNOUNCEMENT_STATUSES),
 });
 
 export const roadmapFormSchema = z.object({
@@ -238,5 +236,3 @@ export const roadmapFormSchema = z.object({
   displayOrder: z.number().int().min(0).max(1000),
   isPublished: z.boolean(),
 });
-
-

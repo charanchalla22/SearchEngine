@@ -1,4 +1,3 @@
-
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -30,7 +29,7 @@ import {
   fetchAllAnnouncementsAdmin,
   fetchAllBroadcastsAdmin,
 } from '@/lib/services/content.service';
-import { convertToDate, formatRelativeTime } from '@/lib/crypto-utils';
+import { formatRelativeTime } from '@/lib/crypto-utils';
 import type {
   ActivityLogEntry,
   AnnouncementItem,
@@ -51,15 +50,12 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     let active = true;
-
     Promise.all([
       fetchAllWaitlistApplicants(),
       fetchAllBroadcastsAdmin(),
       fetchAllAnnouncementsAdmin(),
       fetchActivityLogsAdmin(8),
-      fetch('/api/email/status')
-        .then((r) => r.json())
-        .catch(() => ({ configured: false })),
+      fetch('/api/email/status').then((r) => r.json()).catch(() => ({ configured: false })),
     ])
       .then(([wl, bc, ann, act, smtp]) => {
         if (!active) return;
@@ -72,7 +68,6 @@ export default function AdminDashboardPage() {
       .finally(() => {
         if (active) setLoading(false);
       });
-
     return () => {
       active = false;
     };
@@ -82,48 +77,26 @@ export default function AdminDashboardPage() {
     const total = applicants.length;
     const verified = applicants.filter((a) => a.status === 'Verified').length;
     const pending = applicants.filter(
-      (a) =>
-        a.status === 'Pending' ||
-        a.status === 'Under Review' ||
-        a.status === 'Info Requested'
+      (a) => a.status === 'Pending' || a.status === 'Under Review' || a.status === 'Info Requested'
     ).length;
     const rejected = applicants.filter((a) => a.status === 'Rejected').length;
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
-
     const todayCount = applicants.filter((a) => {
-      const d = convertToDate(a.createdAt);
+      const d = a.createdAt?.toDate?.();
       return d ? d >= startOfToday : false;
     }).length;
 
-    const publishedAnn = announcements.filter(
-      (a) => a.status === 'published'
-    ).length;
-
-    const totalSent = broadcasts.reduce(
-      (sum, c) => sum + (c.sentCount || 0),
-      0
-    );
-
-    const totalRecipients = broadcasts.reduce(
-      (sum, c) => sum + (c.recipientCount || 0),
-      0
-    );
-
+    const publishedAnn = announcements.filter((a) => a.status === 'published').length;
+    const totalSent = broadcasts.reduce((sum, c) => sum + (c.sentCount || 0), 0);
+    const totalRecipients = broadcasts.reduce((sum, c) => sum + (c.recipientCount || 0), 0);
     const deliveryRate =
-      totalRecipients > 0
-        ? ((totalSent / totalRecipients) * 100).toFixed(1)
-        : '—';
+      totalRecipients > 0 ? ((totalSent / totalRecipients) * 100).toFixed(1) : '—';
 
-    const approvalRate =
-      total > 0 ? ((verified / total) * 100).toFixed(1) : '0.0';
-
-    const pendingPct =
-      total > 0 ? ((pending / total) * 100).toFixed(1) : '0.0';
-
-    const rejectedPct =
-      total > 0 ? ((rejected / total) * 100).toFixed(1) : '0.0';
+    const approvalRate = total > 0 ? ((verified / total) * 100).toFixed(1) : '0.0';
+    const pendingPct = total > 0 ? ((pending / total) * 100).toFixed(1) : '0.0';
+    const rejectedPct = total > 0 ? ((rejected / total) * 100).toFixed(1) : '0.0';
 
     return {
       total,
@@ -142,32 +115,22 @@ export default function AdminDashboardPage() {
 
   const chartData = useMemo(() => {
     const now = new Date();
-
     if (range === 'daily') {
       const days: { lbl: string; count: number; key: string }[] = [];
-
       for (let i = 6; i >= 0; i -= 1) {
         const d = new Date(now);
         d.setDate(now.getDate() - i);
-
         const key = d.toISOString().slice(0, 10);
-        const lbl = d.toLocaleDateString('en-US', {
-          weekday: 'short',
-        });
-
+        const lbl = d.toLocaleDateString('en-US', { weekday: 'short' });
         days.push({ lbl, count: 0, key });
       }
-
       for (const a of applicants) {
-        const d = convertToDate(a.createdAt);
+        const d = a.createdAt?.toDate?.();
         if (!d) continue;
-
         const key = d.toISOString().slice(0, 10);
         const slot = days.find((x) => x.key === key);
-
         if (slot) slot.count += 1;
       }
-
       return days;
     }
 
@@ -176,58 +139,35 @@ export default function AdminDashboardPage() {
         lbl: `W${6 - idx}`,
         count: 0,
       }));
-
       for (const a of applicants) {
-        const d = convertToDate(a.createdAt);
+        const d = a.createdAt?.toDate?.();
         if (!d) continue;
-
-        const diffDays = Math.floor(
-          (now.getTime() - d.getTime()) / 86_400_000
-        );
-
+        const diffDays = Math.floor((now.getTime() - d.getTime()) / 86_400_000);
         const weekIdx = Math.floor(diffDays / 7);
-
         if (weekIdx >= 0 && weekIdx < 6) {
           weeks[5 - weekIdx].count += 1;
         }
       }
-
       return weeks;
     }
 
-    const months: {
-      lbl: string;
-      yearMonth: string;
-      count: number;
-    }[] = [];
-
+    const months: { lbl: string; yearMonth: string; count: number }[] = [];
     for (let i = 5; i >= 0; i -= 1) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-
-      const ym = `${d.getFullYear()}-${String(
-        d.getMonth() + 1
-      ).padStart(2, '0')}`;
-
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       months.push({
         lbl: d.toLocaleDateString('en-US', { month: 'short' }),
         yearMonth: ym,
         count: 0,
       });
     }
-
     for (const a of applicants) {
-      const d = convertToDate(a.createdAt);
+      const d = a.createdAt?.toDate?.();
       if (!d) continue;
-
-      const ym = `${d.getFullYear()}-${String(
-        d.getMonth() + 1
-      ).padStart(2, '0')}`;
-
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const slot = months.find((m) => m.yearMonth === ym);
-
       if (slot) slot.count += 1;
     }
-
     return months;
   }, [applicants, range]);
 
@@ -261,7 +201,6 @@ export default function AdminDashboardPage() {
                 ? 'SMTP Connected'
                 : 'SMTP Log-Only Mode'}
           </span>
-
           <Link
             href="/admin/broadcasts"
             className="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary font-label text-sm font-medium hover:bg-secondary transition-colors whitespace-nowrap shrink-0"
@@ -282,9 +221,7 @@ export default function AdminDashboardPage() {
           <p className="font-headline text-3xl font-bold text-on-surface tabular-nums">
             {loading ? '—' : stats.total.toLocaleString()}
           </p>
-          <p className="font-body text-xs text-on-surface-variant">
-            Live database records
-          </p>
+          <p className="font-body text-xs text-on-surface-variant">Live Firestore records</p>
         </article>
 
         <article className="rounded-lg bg-surface-container border border-outline p-5 flex flex-col gap-2">
@@ -321,9 +258,7 @@ export default function AdminDashboardPage() {
           <p className="font-headline text-3xl font-bold text-on-surface tabular-nums">
             {loading ? '—' : stats.rejected.toLocaleString()}
           </p>
-          <p className="font-body text-xs text-on-surface-variant">
-            Filtered submissions
-          </p>
+          <p className="font-body text-xs text-on-surface-variant">Filtered submissions</p>
         </article>
 
         <article className="rounded-lg bg-surface-container border border-outline p-5 flex flex-col gap-2">
@@ -334,26 +269,19 @@ export default function AdminDashboardPage() {
           <p className="font-headline text-3xl font-bold text-on-surface tabular-nums">
             {loading ? '—' : stats.todayCount.toLocaleString()}
           </p>
-          <p className="font-body text-xs text-secondary">
-            Since 00:00 local time
-          </p>
+          <p className="font-body text-xs text-secondary">Since 00:00 local time</p>
         </article>
 
         <article className="rounded-lg bg-surface-container border border-outline p-5 flex flex-col gap-2">
           <div className="flex items-center justify-between text-on-surface-variant">
-            <span className="font-label text-xs font-medium">
-              Published Updates &amp; Broadcasts
-            </span>
+            <span className="font-label text-xs font-medium">Published Updates &amp; Broadcasts</span>
             <Mail className="w-5 h-5 text-tertiary" aria-hidden="true" />
           </div>
           <p className="font-headline text-3xl font-bold text-on-surface tabular-nums">
             {loading ? '—' : `${stats.publishedAnn} / ${stats.broadcastCount}`}
           </p>
           <p className="font-body text-xs text-on-surface-variant tabular-nums">
-            Delivery rate:{' '}
-            {stats.deliveryRate === '—'
-              ? 'No sends yet'
-              : `${stats.deliveryRate}%`}
+            Delivery rate: {stats.deliveryRate === '—' ? 'No sends yet' : `${stats.deliveryRate}%`}
           </p>
         </article>
       </section>
@@ -370,7 +298,6 @@ export default function AdminDashboardPage() {
                 Waitlist signups over time
               </p>
             </div>
-
             <div className="flex items-center gap-1 bg-surface-container-low p-1 rounded border border-outline">
               {(['daily', 'weekly', 'monthly'] as const).map((r) => (
                 <button
@@ -391,15 +318,8 @@ export default function AdminDashboardPage() {
 
           <div className="w-full h-56">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={chartData}
-                margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
-              >
-                <CartesianGrid
-                  stroke="#1B2840"
-                  strokeDasharray="3 3"
-                  vertical={false}
-                />
+              <BarChart data={chartData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+                <CartesianGrid stroke="#1B2840" strokeDasharray="3 3" vertical={false} />
                 <XAxis
                   dataKey="lbl"
                   stroke="#9BA9C0"
@@ -424,12 +344,7 @@ export default function AdminDashboardPage() {
                     fontSize: '12px',
                   }}
                 />
-                <Bar
-                  dataKey="count"
-                  name="Registrations"
-                  fill="#3987FF"
-                  radius={[4, 4, 0, 0]}
-                />
+                <Bar dataKey="count" name="Registrations" fill="#3987FF" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -501,10 +416,7 @@ export default function AdminDashboardPage() {
             <h2 className="font-title text-lg font-semibold text-on-surface">
               Recent Registrations
             </h2>
-            <Link
-              href="/admin/waitlist"
-              className="font-label text-xs text-primary hover:text-secondary"
-            >
+            <Link href="/admin/waitlist" className="font-label text-xs text-primary hover:text-secondary">
               View All
             </Link>
           </div>
@@ -520,36 +432,22 @@ export default function AdminDashboardPage() {
               <table className="w-full text-left border-collapse">
                 <thead className="border-b border-outline">
                   <tr>
-                    <th className="py-2.5 font-label text-xs text-on-surface-variant">
-                      Applicant
-                    </th>
-                    <th className="py-2.5 font-label text-xs text-on-surface-variant">
-                      Role
-                    </th>
-                    <th className="py-2.5 font-label text-xs text-on-surface-variant">
-                      Status
-                    </th>
+                    <th className="py-2.5 font-label text-xs text-on-surface-variant">Applicant</th>
+                    <th className="py-2.5 font-label text-xs text-on-surface-variant">Role</th>
+                    <th className="py-2.5 font-label text-xs text-on-surface-variant">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant">
                   {applicants.slice(0, 5).map((app) => (
                     <tr key={app.applicantId}>
                       <td className="py-3">
-                        <p className="font-body text-sm text-on-surface">
-                          {app.fullName}
-                        </p>
+                        <p className="font-body text-sm text-on-surface">{app.fullName}</p>
                         <p className="font-mono text-xs text-on-surface-variant tabular-nums">
                           {app.referenceId}
                         </p>
                       </td>
-                      <td className="py-3 font-body text-xs text-on-surface-variant">
-                        {app.role}
-                      </td>
-                      <td
-                        className={`py-3 font-label text-xs font-medium ${statusTone(
-                          app.status
-                        )}`}
-                      >
+                      <td className="py-3 font-body text-xs text-on-surface-variant">{app.role}</td>
+                      <td className={`py-3 font-label text-xs font-medium ${statusTone(app.status)}`}>
                         {app.status}
                       </td>
                     </tr>
@@ -564,22 +462,16 @@ export default function AdminDashboardPage() {
           <h2 className="font-title text-lg font-semibold text-on-surface">
             Recent Admin Activity
           </h2>
-
           {activities.length === 0 ? (
             <p className="py-6 text-xs text-on-surface-variant">
-              {loading
-                ? 'Loading activity...'
-                : 'No operator activity logged yet.'}
+              {loading ? 'Loading activity...' : 'No operator activity logged yet.'}
             </p>
           ) : (
             <ul className="flex flex-col gap-3.5">
               {activities.map((act) => (
                 <li key={act.id} className="flex items-start gap-3">
                   {act.entityType === 'broadcast' ? (
-                    <Megaphone
-                      className="w-4 h-4 text-primary mt-0.5 shrink-0"
-                      aria-hidden="true"
-                    />
+                    <Megaphone className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
                   ) : act.entityType === 'roadmap' ? (
                     <CalendarPlus
                       className="w-4 h-4 text-tertiary mt-0.5 shrink-0"
@@ -591,11 +483,8 @@ export default function AdminDashboardPage() {
                       aria-hidden="true"
                     />
                   )}
-
                   <div className="min-w-0">
-                    <p className="font-body text-xs text-on-surface">
-                      {act.details}
-                    </p>
+                    <p className="font-body text-xs text-on-surface">{act.details}</p>
                     <p className="font-body text-[11px] text-on-surface-variant">
                       {formatRelativeTime(act.timestamp)} · {act.adminName}
                     </p>

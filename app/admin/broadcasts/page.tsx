@@ -1,4 +1,3 @@
-
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -15,7 +14,6 @@ import {
 import { AdminShell } from '@/components/admin/AdminShell';
 import { useAuth } from '@/components/AuthContext';
 import { fetchAllWaitlistApplicants } from '@/lib/services/waitlist.service';
-import { apiRequest } from '@/lib/api-client';
 import {
   createOrSaveBroadcastCampaign,
   deleteAnnouncementAdmin,
@@ -23,6 +21,7 @@ import {
   fetchAllBroadcastsAdmin,
   fetchRecentEmailLogsAdmin,
   filterBroadcastRecipients,
+  recordEmailDeliveryLogs,
   saveAnnouncementAdmin,
 } from '@/lib/services/content.service';
 import { formatFirestoreDate } from '@/lib/crypto-utils';
@@ -37,20 +36,6 @@ import {
   type EmailLogEntry,
   type WaitlistApplicant,
 } from '@/types/leedscout';
-
-type EmailSendResult = {
-  recipientId: string;
-  recipientEmail: string;
-  status: 'sent' | 'failed' | 'pending' | 'skipped_unsubscribed';
-  lastError?: string;
-};
-
-type EmailSendResponse = {
-  success: boolean;
-  smtpConfigured: boolean;
-  message?: string;
-  results?: EmailSendResult[];
-};
 
 export default function AdminBroadcastsPage() {
   const { user, adminProfile } = useAuth();
@@ -85,7 +70,6 @@ export default function AdminBroadcastsPage() {
       fetchAllAnnouncementsAdmin(),
       fetchRecentEmailLogsAdmin(),
     ]);
-
     setApplicants(wl);
     setBroadcasts(bc);
     setAnnouncements(ann);
@@ -94,7 +78,6 @@ export default function AdminBroadcastsPage() {
 
   useEffect(() => {
     let active = true;
-
     Promise.all([
       fetchAllWaitlistApplicants(),
       fetchAllBroadcastsAdmin(),
@@ -103,24 +86,14 @@ export default function AdminBroadcastsPage() {
     ])
       .then(([wl, bc, ann, logs]) => {
         if (!active) return;
-
         setApplicants(wl);
         setBroadcasts(bc);
         setAnnouncements(ann);
         setEmailLogs(logs);
       })
-      .catch((err) => {
-        if (active) {
-          setFeedback({
-            tone: 'error',
-            text: err instanceof Error ? err.message : 'Could not load broadcast data.',
-          });
-        }
-      })
       .finally(() => {
         if (active) setLoading(false);
       });
-
     return () => {
       active = false;
     };
@@ -136,28 +109,23 @@ export default function AdminBroadcastsPage() {
     const sent = emailLogs.filter((l) => l.status === 'sent').length;
     const failed = emailLogs.filter((l) => l.status === 'failed').length;
     const pending = emailLogs.filter((l) => l.status === 'pending').length;
-
     return { totalRecipients, sent, failed, pending };
   }, [broadcasts, emailLogs]);
 
   const insertSnippet = (before: string, after = '') => {
     const el = bodyRef.current;
     if (!el) return;
-
     const start = el.selectionStart || 0;
     const end = el.selectionEnd || 0;
     const selected = body.slice(start, end) || 'text';
     const next = body.slice(0, start) + before + selected + after + body.slice(end);
-
     setBody(next);
   };
 
   const handleSaveDraft = async () => {
     if (!user) return;
-
     setSubmitting(true);
     setFeedback(null);
-
     try {
       await createOrSaveBroadcastCampaign({
         title,
@@ -176,13 +144,8 @@ export default function AdminBroadcastsPage() {
         adminUid: user.uid,
         adminName: adminProfile?.name || user.displayName || 'Admin',
       });
-
       await loadAll();
-
-      setFeedback({
-        tone: 'success',
-        text: 'Draft saved to Broadcast History.',
-      });
+      setFeedback({ tone: 'success', text: 'Draft saved to Broadcast History.' });
     } catch (err) {
       setFeedback({
         tone: 'error',
@@ -193,30 +156,33 @@ export default function AdminBroadcastsPage() {
     }
   };
 
-  // Send a real test email through the Express backend.
   const handleSendTest = async () => {
     if (!user || !user.email) return;
-
     setSubmitting(true);
     setFeedback(null);
-
     try {
-      const data = await apiRequest<EmailSendResponse>(
-        '/api/content/admin/email/send',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            mode: 'test_email',
-            subject: `[TEST] ${subject}`,
-            bodyText: body,
-            includeUnsubscribe,
-          }),
-        }
-      );
-
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/email/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          mode: 'test_email',
+          subject: `[TEST] ${subject}`,
+          bodyText: body,
+          recipients: [{ id: user.uid, email: user.email, fullName: adminProfile?.name || 'Admin' }],
+          includeUnsubscribe,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to send test email');
       setFeedback({
         tone: 'success',
-        text: `Test email successfully dispatched to ${user.email}.`,
+        text: data.smtpConfigured
+          ? `Test email dispatched to ${user.email}.`
+          : `SMTP is not configured in environment variables—simulated test preview for ${user.email}.`,
       });
     } catch (err) {
       setFeedback({
@@ -228,20 +194,16 @@ export default function AdminBroadcastsPage() {
     }
   };
 
-  // Publish announcement and send emails through the Express backend.
   const handlePublishAndSend = async () => {
     if (!user) return;
-
     setSubmitting(true);
     setFeedback(null);
-
     const adminName = adminProfile?.name || user.displayName || 'Admin';
 
     try {
-      // 1. Publish website announcement if enabled.
+      // 1. Publish website announcement if toggled
       if (publishToUpdates) {
         const shortDesc = body.split('\n')[0].slice(0, 240);
-
         await saveAnnouncementAdmin({
           title,
           shortDescription: shortDesc.length >= 5 ? shortDesc : title,
@@ -253,63 +215,60 @@ export default function AdminBroadcastsPage() {
         });
       }
 
-      // 2. Send emails in batches of 50.
+      // 2. Dispatch emails in batches of 50 if recipients exist
+      const idToken = await user.getIdToken();
       let sentCount = 0;
       let failedCount = 0;
       let pendingCount = 0;
+      let smtpWasConfigured = false;
 
-      const allResults: EmailSendResult[] = [];
+      const allResults: Array<{
+        recipientId: string;
+        recipientEmail: string;
+        status: 'sent' | 'failed' | 'pending' | 'skipped_unsubscribed';
+        lastError?: string;
+      }> = [];
 
       for (let i = 0; i < eligibleRecipients.length; i += 50) {
         const chunk = eligibleRecipients.slice(i, i + 50);
-
-        const data = await apiRequest<EmailSendResponse>(
-          '/api/content/admin/email/send',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              mode: 'broadcast_batch',
-              subject,
-              bodyText: body,
-              recipients: chunk.map((r) => ({
-                id: r.applicantId,
-                email: r.email,
-                fullName: r.fullName,
-                referenceId: r.referenceId,
-              })),
-              includeUnsubscribe,
-            }),
-          }
-        );
-
+        const res = await fetch('/api/email/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            mode: 'broadcast_batch',
+            subject,
+            bodyText: body,
+            recipients: chunk.map((r) => ({
+              id: r.applicantId,
+              email: r.email,
+              fullName: r.fullName,
+              referenceId: r.referenceId,
+            })),
+            includeUnsubscribe,
+          }),
+        });
+        const data = await res.json();
+        if (data.smtpConfigured) smtpWasConfigured = true;
         if (Array.isArray(data.results)) {
           for (const item of data.results) {
             allResults.push(item);
-
-            if (item.status === 'sent') {
-              sentCount += 1;
-            } else if (item.status === 'failed') {
-              failedCount += 1;
-            } else {
-              pendingCount += 1;
-            }
+            if (item.status === 'sent') sentCount += 1;
+            else if (item.status === 'failed') failedCount += 1;
+            else pendingCount += 1;
           }
         }
       }
 
-      // 3. Determine campaign status.
       let finalStatus: BroadcastStatus = 'Completed';
+      if (eligibleRecipients.length === 0) finalStatus = 'Completed';
+      else if (!smtpWasConfigured) finalStatus = 'Queued';
+      else if (failedCount > 0 && sentCount > 0) finalStatus = 'Partially Failed';
+      else if (failedCount > 0 && sentCount === 0) finalStatus = 'Failed';
 
-      if (eligibleRecipients.length === 0) {
-        finalStatus = 'Completed';
-      } else if (failedCount > 0 && sentCount > 0) {
-        finalStatus = 'Partially Failed';
-      } else if (failedCount > 0 && sentCount === 0) {
-        finalStatus = 'Failed';
-      }
-
-      // 4. Save campaign details.
-      await createOrSaveBroadcastCampaign({
+      const campaignId = await createOrSaveBroadcastCampaign({
         title,
         subject,
         category,
@@ -327,17 +286,19 @@ export default function AdminBroadcastsPage() {
         adminName,
       });
 
-      // The backend already records individual EmailLog entries.
-      // Do not record the same delivery logs again from the frontend.
+      if (allResults.length > 0) {
+        await recordEmailDeliveryLogs(campaignId, allResults);
+      }
 
       await loadAll();
-
       setFeedback({
         tone: 'success',
         text:
           eligibleRecipients.length === 0
             ? 'Published update to the public website (0 eligible email recipients in selected audience).'
-            : `Broadcast completed: ${sentCount} sent, ${failedCount} failed${publishToUpdates ? ', and published to public Updates' : ''}.`,
+            : smtpWasConfigured
+              ? `Broadcast completed: ${sentCount} sent, ${failedCount} failed${publishToUpdates ? ', and published to public Updates' : ''}.`
+              : `Campaign queued for ${eligibleRecipients.length} recipients (SMTP unconfigured — logged as pending)${publishToUpdates ? ' and published to public Updates' : ''}.`,
       });
     } catch (err) {
       setFeedback({
@@ -351,7 +312,6 @@ export default function AdminBroadcastsPage() {
 
   const handleToggleAnnouncementStatus = async (item: AnnouncementItem) => {
     if (!user) return;
-
     await saveAnnouncementAdmin({
       id: item.id,
       title: item.title,
@@ -363,20 +323,17 @@ export default function AdminBroadcastsPage() {
       authorUid: user.uid,
       authorName: adminProfile?.name || user.displayName || 'Admin',
     });
-
     await loadAll();
   };
 
   const handleDeleteAnnouncement = async (item: AnnouncementItem) => {
     if (!user) return;
-
     await deleteAnnouncementAdmin(
       item.id,
       item.title,
       user.uid,
       adminProfile?.name || user.displayName || 'Admin'
     );
-
     await loadAll();
   };
 
@@ -402,21 +359,18 @@ export default function AdminBroadcastsPage() {
             {loading ? '—' : stats.totalRecipients.toLocaleString()}
           </p>
         </div>
-
         <div className="rounded-lg bg-surface-container border border-outline p-4">
           <p className="font-label text-xs text-on-surface-variant">Successfully Sent</p>
           <p className="font-headline text-2xl font-bold text-success tabular-nums mt-1">
             {loading ? '—' : stats.sent.toLocaleString()}
           </p>
         </div>
-
         <div className="rounded-lg bg-surface-container border border-outline p-4">
           <p className="font-label text-xs text-on-surface-variant">Failed Deliveries</p>
           <p className="font-headline text-2xl font-bold text-error tabular-nums mt-1">
             {loading ? '—' : stats.failed.toLocaleString()}
           </p>
         </div>
-
         <div className="rounded-lg bg-surface-container border border-outline p-4">
           <p className="font-label text-xs text-on-surface-variant">Pending / Queued</p>
           <p className="font-headline text-2xl font-bold text-warning tabular-nums mt-1">
@@ -445,9 +399,7 @@ export default function AdminBroadcastsPage() {
           </label>
 
           <label className="flex flex-col gap-1.5">
-            <span className="font-label text-xs font-medium text-on-surface">
-              Email Subject
-            </span>
+            <span className="font-label text-xs font-medium text-on-surface">Email Subject</span>
             <input
               type="text"
               value={subject}
@@ -511,7 +463,6 @@ export default function AdminBroadcastsPage() {
             <span className="font-label text-xs font-medium text-on-surface">
               Announcement Body
             </span>
-
             <div className="rounded-lg border border-outline bg-surface-container-low overflow-hidden">
               <div className="px-3 py-2 border-b border-outline flex items-center gap-2 bg-surface-container-high">
                 <button
@@ -522,7 +473,6 @@ export default function AdminBroadcastsPage() {
                 >
                   <Bold className="w-4 h-4" />
                 </button>
-
                 <button
                   type="button"
                   onClick={() => insertSnippet('_', '_')}
@@ -531,7 +481,6 @@ export default function AdminBroadcastsPage() {
                 >
                   <Italic className="w-4 h-4" />
                 </button>
-
                 <button
                   type="button"
                   onClick={() => insertSnippet('`', '`')}
@@ -540,7 +489,6 @@ export default function AdminBroadcastsPage() {
                 >
                   <Code className="w-4 h-4" />
                 </button>
-
                 <button
                   type="button"
                   onClick={() => insertSnippet('[', '](https://leedscout.dev)')}
@@ -550,7 +498,6 @@ export default function AdminBroadcastsPage() {
                   <Link2 className="w-4 h-4" />
                 </button>
               </div>
-
               <textarea
                 ref={bodyRef}
                 rows={5}
@@ -573,7 +520,6 @@ export default function AdminBroadcastsPage() {
                 Publish to public website Updates section
               </span>
             </label>
-
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -581,9 +527,7 @@ export default function AdminBroadcastsPage() {
                 onChange={(e) => setIncludeUnsubscribe(e.target.checked)}
                 className="rounded bg-surface-container-low border-outline text-primary"
               />
-              <span className="font-body text-xs text-on-surface">
-                Include unsubscribe link
-              </span>
+              <span className="font-body text-xs text-on-surface">Include unsubscribe link</span>
             </label>
           </div>
 
@@ -608,7 +552,6 @@ export default function AdminBroadcastsPage() {
             >
               Send Test Email
             </button>
-
             <button
               type="button"
               disabled={submitting}
@@ -617,7 +560,6 @@ export default function AdminBroadcastsPage() {
             >
               Save Draft
             </button>
-
             <button
               type="button"
               disabled={submitting || title.trim().length < 3 || body.trim().length < 10}
@@ -648,7 +590,6 @@ export default function AdminBroadcastsPage() {
             >
               Broadcast History ({broadcasts.length})
             </button>
-
             <button
               type="button"
               onClick={() => setRightTab('announcements')}
@@ -688,11 +629,7 @@ export default function AdminBroadcastsPage() {
                         {c.status}
                       </span>
                     </div>
-
-                    <h3 className="font-title text-sm font-semibold text-on-surface">
-                      {c.title}
-                    </h3>
-
+                    <h3 className="font-title text-sm font-semibold text-on-surface">{c.title}</h3>
                     <p className="font-body text-xs text-on-surface-variant tabular-nums">
                       {formatFirestoreDate(c.createdAt)} · {c.sentCount} / {c.recipientCount}{' '}
                       delivered
@@ -722,11 +659,7 @@ export default function AdminBroadcastsPage() {
                       {ann.status}
                     </span>
                   </div>
-
-                  <h3 className="font-title text-sm font-semibold text-on-surface">
-                    {ann.title}
-                  </h3>
-
+                  <h3 className="font-title text-sm font-semibold text-on-surface">{ann.title}</h3>
                   <div className="flex items-center justify-between pt-2 border-t border-outline-variant text-xs">
                     <button
                       type="button"
@@ -736,7 +669,6 @@ export default function AdminBroadcastsPage() {
                       <MailCheck className="w-3.5 h-3.5" />
                       <span>{ann.status === 'published' ? 'Unpublish' : 'Publish'}</span>
                     </button>
-
                     <button
                       type="button"
                       onClick={() => handleDeleteAnnouncement(ann)}

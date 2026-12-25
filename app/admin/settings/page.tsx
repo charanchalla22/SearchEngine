@@ -1,11 +1,9 @@
-
 'use client';
 
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Plus, Save, Trash2, UploadCloud } from 'lucide-react';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { useAuth } from '@/components/AuthContext';
-import { apiRequest } from '@/lib/api-client';
 import {
   deleteRoadmapMilestone,
   fetchActivityLogsAdmin,
@@ -23,11 +21,6 @@ import {
   type RoadmapStatus,
 } from '@/types/leedscout';
 
-type EmailStatusResponse = {
-  smtpConfigured: boolean;
-  senderAddress: string;
-};
-
 export default function AdminSettingsPage() {
   const { user, adminProfile, refreshAdminProfile } = useAuth();
   const [milestones, setMilestones] = useState<RoadmapMilestone[]>([]);
@@ -38,7 +31,7 @@ export default function AdminSettingsPage() {
   const [smtpStatus, setSmtpStatus] = useState({
     configured: false,
     transport: 'Checking...',
-    sender: 'Not configured',
+    sender: 'updates@leedscout.dev',
   });
   const [dailyQuotaLimit, setDailyQuotaLimit] = useState(10000);
   const [dailyEmailsSent, setDailyEmailsSent] = useState(0);
@@ -63,62 +56,32 @@ export default function AdminSettingsPage() {
       fetchAllRoadmapAdmin(),
       fetchPlatformSettingsAdmin(),
       fetchActivityLogsAdmin(15),
-      apiRequest<EmailStatusResponse>(
-        '/api/content/admin/email-status'
-      ).catch(() => null),
+      fetch('/api/email/status').then((r) => r.json()).catch(() => null),
     ]);
-
     setMilestones(rm);
     setDailyQuotaLimit(settings.dailyQuotaLimit);
     setDailyEmailsSent(settings.dailyEmailsSent);
     setNotifyOnSpike(settings.notifyOnSpike);
     setActivities(acts);
-
-    if (smtp) {
-      setSmtpStatus({
-        configured: smtp.smtpConfigured,
-        transport: smtp.smtpConfigured ? 'SMTP / Nodemailer' : 'Not configured',
-        sender: smtp.senderAddress || 'Not configured',
-      });
-    }
+    if (smtp) setSmtpStatus(smtp);
   };
 
   useEffect(() => {
     let active = true;
-
     Promise.all([
       fetchAllRoadmapAdmin(),
       fetchPlatformSettingsAdmin(),
       fetchActivityLogsAdmin(15),
-      apiRequest<EmailStatusResponse>(
-        '/api/content/admin/email-status'
-      ).catch(() => null),
+      fetch('/api/email/status').then((r) => r.json()).catch(() => null),
     ]).then(([rm, settings, acts, smtp]) => {
       if (!active) return;
-
       setMilestones(rm);
       setDailyQuotaLimit(settings.dailyQuotaLimit);
       setDailyEmailsSent(settings.dailyEmailsSent);
       setNotifyOnSpike(settings.notifyOnSpike);
       setActivities(acts);
-
-      if (smtp) {
-        setSmtpStatus({
-          configured: smtp.smtpConfigured,
-          transport: smtp.smtpConfigured ? 'SMTP / Nodemailer' : 'Not configured',
-          sender: smtp.senderAddress || 'Not configured',
-        });
-      } else {
-        setSmtpStatus({
-          configured: false,
-          transport: 'Unable to check',
-          sender: 'Not available',
-        });
-      }
-    }).catch((error) => {
-      console.error('Failed to load admin settings:', error);
+      if (smtp) setSmtpStatus(smtp);
     });
-
     return () => {
       active = false;
     };
@@ -477,7 +440,7 @@ export default function AdminSettingsPage() {
                 smtpStatus.configured ? 'text-success' : 'text-warning'
               }`}
             >
-              {smtpStatus.configured ? 'Connected' : 'Not Configured'}
+              {smtpStatus.configured ? 'Connected' : 'Log-Only Mode'}
             </span>
           </div>
 
@@ -500,7 +463,7 @@ export default function AdminSettingsPage() {
             Configure <code className="font-mono text-secondary">SMTP_HOST</code>,{' '}
             <code className="font-mono text-secondary">SMTP_PORT</code>,{' '}
             <code className="font-mono text-secondary">SMTP_USER</code>, and{' '}
-            <code className="font-mono text-secondary">SMTP_PASS</code> in server environment
+            <code className="font-mono text-secondary">SMTP_PASSWORD</code> in server environment
             secrets to enable live outbound SMTP email delivery.
           </p>
         </div>

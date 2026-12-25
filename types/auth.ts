@@ -1,4 +1,3 @@
-
 export interface AuthUser {
   id: string;
   fullName: string;
@@ -38,8 +37,8 @@ export interface VerifyOtpRequest {
 }
 
 export interface VerifyOtpResponse {
-  verified: boolean;
   user: AuthUser;
+  verified: boolean;
 }
 
 export interface ResendOtpRequest {
@@ -70,6 +69,11 @@ export interface ResetPasswordResponse {
   message: string;
 }
 
-export interface CurrentUserResponse {
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+}
+
+export interface AuthMeResponse {
   user: AuthUser;
 }

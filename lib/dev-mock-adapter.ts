@@ -1,4 +1,3 @@
-
 /**
  * Isolated development-only mock adapter for UI verification before backend integration.
  *
@@ -10,8 +9,8 @@
  */
 import { ApiClientError } from '@/types/api';
 import type {
+  AuthMeResponse,
   AuthUser,
-  CurrentUserResponse,
   ForgotPasswordResponse,
   LoginRequest,
   LoginResponse,
@@ -24,11 +23,7 @@ import type {
   VerifyOtpRequest,
   VerifyOtpResponse,
 } from '@/types/auth';
-import type {
-  WaitlistJoinRequest,
-  WaitlistJoinResponse,
-  WaitlistStatusData,
-} from '@/types/waitlist';
+import type { WaitlistJoinRequest, WaitlistJoinResponse, WaitlistStatusData } from '@/types/waitlist';
 import { maskEmailAddress, OTP_LENGTH } from '@/lib/validation';
 
 export function isDevMockEnabled(): boolean {
@@ -49,9 +44,7 @@ function delay(ms: number): Promise<void> {
 export const devMockAuthAdapter = {
   async signup(input: SignupRequest): Promise<SignupResponse> {
     await delay(450);
-
     mockPendingEmail = input.email.trim().toLowerCase();
-
     return {
       email: mockPendingEmail,
       maskedEmail: maskEmailAddress(mockPendingEmail),
@@ -64,9 +57,7 @@ export const devMockAuthAdapter = {
 
   async login(input: LoginRequest): Promise<LoginResponse> {
     await delay(450);
-
     const email = input.email.trim().toLowerCase();
-
     mockCurrentUser = {
       id: 'dev-preview-user',
       fullName: email.split('@')[0] || 'Preview User',
@@ -74,33 +65,26 @@ export const devMockAuthAdapter = {
       emailVerified: true,
       createdAt: new Date().toISOString(),
     };
-
     return { user: mockCurrentUser };
   },
 
   async verifyOtp(input: VerifyOtpRequest): Promise<VerifyOtpResponse> {
     await delay(450);
-
     if (input.otp === '000000') {
-      throw new ApiClientError(
-        'That verification code has expired. Request a new code to continue.',
-        'OTP_EXPIRED',
-        400
-      );
+      throw new ApiClientError({
+        code: 'OTP_EXPIRED',
+        status: 400,
+        message: 'That verification code has expired. Request a new code to continue.',
+      });
     }
-
     if (input.otp === '111111') {
-      throw new ApiClientError(
-        'The verification code is incorrect. Please check and try again.',
-        'INVALID_OTP',
-        400
-      );
+      throw new ApiClientError({
+        code: 'INVALID_OTP',
+        status: 400,
+        message: 'The verification code is incorrect. Please check and try again.',
+      });
     }
-
-    const email = (input.email || mockPendingEmail || '')
-      .trim()
-      .toLowerCase();
-
+    const email = (input.email || mockPendingEmail || '').trim().toLowerCase();
     mockCurrentUser = {
       id: 'dev-preview-user',
       fullName: email.split('@')[0] || 'Preview User',
@@ -108,18 +92,12 @@ export const devMockAuthAdapter = {
       emailVerified: true,
       createdAt: new Date().toISOString(),
     };
-
     mockPendingEmail = null;
-
-    return {
-      user: mockCurrentUser,
-      verified: true,
-    };
+    return { user: mockCurrentUser, verified: true };
   },
 
   async resendOtp(input: ResendOtpRequest): Promise<ResendOtpResponse> {
     await delay(350);
-
     return {
       maskedEmail: maskEmailAddress(input.email),
       expiresInSeconds: 300,
@@ -129,57 +107,46 @@ export const devMockAuthAdapter = {
 
   async forgotPassword(): Promise<ForgotPasswordResponse> {
     await delay(400);
-
     return {
       message:
         'If an account exists for that email address, we have sent password reset instructions.',
     };
   },
 
-  async resetPassword(
-    input: ResetPasswordRequest
-  ): Promise<ResetPasswordResponse> {
+  async resetPassword(input: ResetPasswordRequest): Promise<ResetPasswordResponse> {
     await delay(450);
-
     if (!input.token || input.token === 'expired') {
-      throw new ApiClientError(
-        'This password reset link has expired. Request a new link to continue.',
-        'TOKEN_EXPIRED',
-        400
-      );
+      throw new ApiClientError({
+        code: 'TOKEN_EXPIRED',
+        status: 400,
+        message: 'This password reset link has expired. Request a new link to continue.',
+      });
     }
-
     if (input.token === 'invalid') {
-      throw new ApiClientError(
-        'This password reset link is invalid.',
-        'TOKEN_INVALID',
-        400
-      );
+      throw new ApiClientError({
+        code: 'TOKEN_INVALID',
+        status: 400,
+        message: 'This password reset link is invalid.',
+      });
     }
-
-    return {
-      message: 'Your password has been updated. You can now sign in.',
-    };
+    return { message: 'Your password has been updated. You can now sign in.' };
   },
 
   async logout(): Promise<void> {
     await delay(200);
-
     mockCurrentUser = null;
     mockPendingEmail = null;
   },
 
-  async me(): Promise<CurrentUserResponse> {
+  async me(): Promise<AuthMeResponse> {
     await delay(250);
-
     if (!mockCurrentUser) {
-      throw new ApiClientError(
-        'Please sign in to continue.',
-        'UNAUTHENTICATED',
-        401
-      );
+      throw new ApiClientError({
+        code: 'UNAUTHENTICATED',
+        status: 401,
+        message: 'Please sign in to continue.',
+      });
     }
-
     return { user: mockCurrentUser };
   },
 };
@@ -187,7 +154,6 @@ export const devMockAuthAdapter = {
 export const devMockWaitlistAdapter = {
   async join(input: WaitlistJoinRequest): Promise<WaitlistJoinResponse> {
     await delay(450);
-
     return {
       referenceId: 'PREVIEW-ONLY',
       status: 'waiting',
@@ -198,15 +164,13 @@ export const devMockWaitlistAdapter = {
 
   async getStatus(): Promise<WaitlistStatusData> {
     await delay(400);
-
     if (!mockCurrentUser) {
-      throw new ApiClientError(
-        'Sign in to view your waitlist position.',
-        'UNAUTHENTICATED',
-        401
-      );
+      throw new ApiClientError({
+        code: 'UNAUTHENTICATED',
+        status: 401,
+        message: 'Sign in to view your waitlist position.',
+      });
     }
-
     // Intentionally returns no fabricated queue position; backend supplies real numbers.
     return {
       registered: false,

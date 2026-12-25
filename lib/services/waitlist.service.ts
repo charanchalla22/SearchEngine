@@ -1,5 +1,17 @@
-import { apiRequest } from "@/lib/api-client";
-
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '@/lib/firebase';
+import { generateDocId, generateReferenceId, sha256Hex } from '@/lib/crypto-utils';
 import type {
   EmailPreferences,
   StatusHistoryEvent,
@@ -8,7 +20,7 @@ import type {
   WaitlistRole,
   WaitlistStatus,
   WaitlistUseCase,
-} from "@/types/leedscout";
+} from '@/types/leedscout';
 
 export interface RegisterWaitlistInput {
   fullName: string;
@@ -21,108 +33,149 @@ export interface RegisterWaitlistInput {
   registrationSource?: string;
 }
 
-interface WaitlistResponse {
-  applicantId: string;
-  referenceId: string;
-  status?: WaitlistStatus;
-  emailPreferences: EmailPreferences;
-  alreadyRegistered?: boolean;
-  registeredAt?: string | Date;
-}
-
-export async function registerWaitlistApplicant(
-  input: RegisterWaitlistInput
-): Promise<{
+export async function registerWaitlistApplicant(input: RegisterWaitlistInput): Promise<{
   applicantId: string;
   referenceId: string;
   emailPreferences: EmailPreferences;
 }> {
-  const result = await apiRequest<WaitlistResponse>("/api/waitlist/join", {
-    method: "POST",
-    body: JSON.stringify(input),
-  });
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const applicantId = await sha256Hex(normalizedEmail);
+  const referenceId = generateReferenceId();
+  const emailPreferences: EmailPreferences = {
+    essential: true,
+    roadmap: true,
+    announcements: true,
+  };
 
-  if (result.alreadyRegistered) {
-    throw new Error(
-      "This email address is already registered on the LeedScout waitlist."
-    );
+  // Check lookup doc first to give a friendly duplicate error before write
+  try {
+    const existingLookup = await getDoc(doc(db, 'waitlist_lookup', applicantId));
+    if (existingLookup.exists()) {
+      throw new Error('DUPLICATE_EMAIL');
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === 'DUPLICATE_EMAIL') {
+      throw new Error('This email address is already registered on the LeedScout waitlist.');
+    }
   }
 
-  return {
-    applicantId: result.applicantId,
-    referenceId: result.referenceId,
-    emailPreferences: result.emailPreferences || {
-      essential: true,
-      roadmap: true,
-      announcements: true,
-    },
-  };
+  const batch = writeBatch(db);
+  const waitlistRef = doc(db, 'waitlist', applicantId);
+  const lookupRef = doc(db, 'waitlist_lookup', applicantId);
+
+  batch.set(waitlistRef, {
+    applicantId,
+    referenceId,
+    fullName: input.fullName.trim(),
+    email: normalizedEmail,
+    organization: (input.organization || '').trim(),
+    role: input.role,
+    useCase: input.useCase,
+    message: (input.message || '').trim(),
+    consent: true,
+    emailVerified: false,
+    status: 'Pending',
+    adminNotes: '',
+    registrationSource: input.registrationSource || 'landing-waitlist',
+    emailPreferences,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(lookupRef, {
+    applicantId,
+    referenceId,
+    role: input.role,
+    status: 'Pending',
+    emailVerified: false,
+    emailPreferences,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.toLowerCase().includes('already exists') || msg.toLowerCase().includes('permission')) {
+      // Check if duplicate exists
+      try {
+        const check = await getDoc(lookupRef);
+        if (check.exists()) {
+          throw new Error('This email address is already registered on the LeedScout waitlist.');
+        }
+      } catch (inner) {
+        if (inner instanceof Error && inner.message.includes('already registered')) {
+          throw inner;
+        }
+      }
+    }
+    handleFirestoreError(error, OperationType.WRITE, `waitlist/${applicantId}`);
+  }
+
+  return { applicantId, referenceId, emailPreferences };
 }
 
 export async function lookupWaitlistStatusByEmail(
   email: string,
   referenceId?: string
 ): Promise<WaitlistLookup | null> {
-  if (!email.trim() || !referenceId?.trim()) {
-    return null;
+  const applicantId = await sha256Hex(email);
+  const path = `waitlist_lookup/${applicantId}`;
+  try {
+    const snap = await getDoc(doc(db, 'waitlist_lookup', applicantId));
+    if (!snap.exists()) return null;
+    const data = snap.data() as WaitlistLookup;
+    if (referenceId && referenceId.trim().toUpperCase() !== data.referenceId.toUpperCase()) {
+      return null;
+    }
+    return data;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
-
-  const result = await apiRequest<any>("/api/waitlist/lookup", {
-    method: "POST",
-    body: JSON.stringify({
-      email: email.trim().toLowerCase(),
-      referenceId: referenceId.trim().toUpperCase(),
-    }),
-  });
-
-  if (!result?.registered) {
-    return null;
-  }
-
-  return {
-    applicantId: result.applicantId,
-    referenceId: result.referenceId,
-    role: result.role || "Other",
-    status: result.status,
-    emailVerified: Boolean(result.emailVerified),
-    emailPreferences: result.emailPreferences || {
-      essential: true,
-      roadmap: true,
-      announcements: true,
-    },
-    createdAt: result.createdAt,
-    updatedAt: result.updatedAt,
-  };
 }
 
 export async function updateWaitlistEmailPreferences(
   applicantId: string,
   emailPreferences: EmailPreferences
 ): Promise<void> {
-  await apiRequest(
-    `/api/waitlist/preferences/${encodeURIComponent(applicantId)}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({
+  const lookupRef = doc(db, 'waitlist_lookup', applicantId);
+  try {
+    await updateDoc(lookupRef, {
+      emailPreferences: {
+        essential: true,
         roadmap: Boolean(emailPreferences.roadmap),
         announcements: Boolean(emailPreferences.announcements),
-      }),
-    }
-  );
+      },
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `waitlist_lookup/${applicantId}`);
+  }
 }
 
-export async function fetchAllWaitlistApplicants(): Promise<
-  WaitlistApplicant[]
-> {
-  return apiRequest<WaitlistApplicant[]>("/api/waitlist/admin");
+export async function fetchAllWaitlistApplicants(): Promise<WaitlistApplicant[]> {
+  try {
+    const q = query(collection(db, 'waitlist'), orderBy('createdAt', 'desc'));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as WaitlistApplicant);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'waitlist');
+  }
 }
 
-export async function fetchApplicantHistory(
-  applicantId: string
-): Promise<StatusHistoryEvent[]> {
-  return apiRequest<StatusHistoryEvent[]>(
-    `/api/waitlist/admin/${encodeURIComponent(applicantId)}/history`
-  );
+export async function fetchApplicantHistory(applicantId: string): Promise<StatusHistoryEvent[]> {
+  const path = `waitlist/${applicantId}/history`;
+  try {
+    const q = query(collection(db, 'waitlist', applicantId, 'history'), orderBy('timestamp', 'desc'));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<StatusHistoryEvent, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 }
 
 export async function updateApplicantModeration(params: {
@@ -134,17 +187,50 @@ export async function updateApplicantModeration(params: {
   adminEmail: string;
   adminName: string;
 }): Promise<void> {
-  await apiRequest(
-    `/api/waitlist/admin/${encodeURIComponent(params.applicant.applicantId)}`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({
-        status: params.newStatus,
-        adminNotes: params.adminNotes.trim().slice(0, 2000),
-        reason: (params.reason || "").trim().slice(0, 500),
-      }),
-    }
-  );
+  const { applicant, newStatus, adminNotes, reason, adminUid, adminEmail, adminName } = params;
+  const batch = writeBatch(db);
+  const waitlistRef = doc(db, 'waitlist', applicant.applicantId);
+  const lookupRef = doc(db, 'waitlist_lookup', applicant.applicantId);
+
+  batch.update(waitlistRef, {
+    status: newStatus,
+    adminNotes: adminNotes.trim().slice(0, 2000),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.update(lookupRef, {
+    status: newStatus,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (newStatus !== applicant.status) {
+    const histId = generateDocId('hist');
+    batch.set(doc(db, 'waitlist', applicant.applicantId, 'history', histId), {
+      previousStatus: applicant.status,
+      newStatus,
+      adminUid,
+      adminEmail,
+      reason: (reason || '').trim().slice(0, 500),
+      timestamp: serverTimestamp(),
+    });
+  }
+
+  const logId = generateDocId('act');
+  batch.set(doc(db, 'activity_logs', logId), {
+    adminUid,
+    adminName,
+    action: newStatus !== applicant.status ? `Updated applicant status to ${newStatus}` : 'Updated applicant notes',
+    entityType: 'waitlist',
+    entityId: applicant.referenceId,
+    details: `${applicant.referenceId} (${applicant.fullName}) -> ${newStatus}`,
+    timestamp: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `waitlist/${applicant.applicantId}`);
+  }
 }
 
 export async function bulkUpdateWaitlistStatus(params: {
@@ -154,19 +240,46 @@ export async function bulkUpdateWaitlistStatus(params: {
   adminEmail: string;
   adminName: string;
 }): Promise<void> {
-  const applicantIds = params.applicants
-    .slice(0, 100)
-    .map((applicant) => applicant.applicantId);
+  const { applicants, newStatus, adminUid, adminEmail, adminName } = params;
+  if (applicants.length === 0) return;
 
-  if (applicantIds.length === 0) return;
+  const batch = writeBatch(db);
+  for (const app of applicants.slice(0, 100)) {
+    batch.update(doc(db, 'waitlist', app.applicantId), {
+      status: newStatus,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'waitlist_lookup', app.applicantId), {
+      status: newStatus,
+      updatedAt: serverTimestamp(),
+    });
+    if (app.status !== newStatus) {
+      batch.set(doc(db, 'waitlist', app.applicantId, 'history', generateDocId('hist')), {
+        previousStatus: app.status,
+        newStatus,
+        adminUid,
+        adminEmail,
+        reason: 'Bulk moderation action',
+        timestamp: serverTimestamp(),
+      });
+    }
+  }
 
-  await apiRequest("/api/waitlist/admin/bulk", {
-    method: "PATCH",
-    body: JSON.stringify({
-      applicantIds,
-      status: params.newStatus,
-    }),
+  batch.set(doc(db, 'activity_logs', generateDocId('act')), {
+    adminUid,
+    adminName,
+    action: `Bulk updated ${applicants.length} applicants to ${newStatus}`,
+    entityType: 'waitlist',
+    entityId: 'bulk',
+    details: `${applicants.length} records set to ${newStatus}`,
+    timestamp: serverTimestamp(),
   });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'waitlist/bulk');
+  }
 }
 
 export async function deleteWaitlistApplicant(params: {
@@ -174,10 +287,22 @@ export async function deleteWaitlistApplicant(params: {
   adminUid: string;
   adminName: string;
 }): Promise<void> {
-  await apiRequest(
-    `/api/waitlist/admin/${encodeURIComponent(params.applicant.applicantId)}`,
-    {
-      method: "DELETE",
-    }
-  );
+  const { applicant, adminUid, adminName } = params;
+  try {
+    await deleteDoc(doc(db, 'waitlist', applicant.applicantId));
+    await deleteDoc(doc(db, 'waitlist_lookup', applicant.applicantId));
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'activity_logs', generateDocId('act')), {
+      adminUid,
+      adminName,
+      action: 'Deleted waitlist applicant',
+      entityType: 'waitlist',
+      entityId: applicant.referenceId,
+      details: `Removed ${applicant.referenceId} (${applicant.fullName})`,
+      timestamp: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `waitlist/${applicant.applicantId}`);
+  }
 }
