@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.next-verify/
+coverage/
+.DS_Store
+*.log
+*.tsbuildinfo
+.env*
+!.env.example
+659597426-354b522a-ef6b-4547-bb07-c80c6268a5e8.mp4
+
+# Local backup files
+*.backup

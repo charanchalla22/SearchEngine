@@ -1,0 +1,1 @@
+export { Footer as PublicFooter } from './Footer';

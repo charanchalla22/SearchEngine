@@ -1,0 +1,110 @@
+.border-glow-card {
+  --edge-proximity: 0;
+  --cursor-angle: 45deg;
+  --edge-sensitivity: 30;
+  --border-radius: 28px;
+  --glow-padding: 40px;
+  --cone-spread: 25;
+  --glow-intensity: 1;
+  --glow-color: 217 91% 60%;
+  --glow-c1: #3b82f6;
+  --glow-c2: #38bdf8;
+  --glow-c3: #818cf8;
+
+  position: relative;
+  border-radius: var(--border-radius);
+  isolation: isolate;
+}
+
+.border-glow-card::before,
+.border-glow-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: opacity 0.28s ease-out;
+  z-index: 2;
+}
+
+/* Crisp directional border illumination following cursor angle */
+.border-glow-card::before {
+  padding: 1px;
+  background:
+    conic-gradient(
+      from calc(var(--cursor-angle) - var(--cone-spread) * 1deg),
+      transparent 0deg,
+      var(--glow-c1) calc(var(--cone-spread) * 0.55deg),
+      var(--glow-c2) calc(var(--cone-spread) * 1deg),
+      var(--glow-c3) calc(var(--cone-spread) * 1.45deg),
+      transparent calc(var(--cone-spread) * 2deg),
+      transparent 360deg
+    );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: clamp(0, calc((var(--edge-proximity) - (100 - var(--edge-sensitivity))) / max(1, var(--edge-sensitivity)) * var(--glow-intensity) * 0.92), 0.92);
+}
+
+/* Subtle soft outer bloom near cursor edge */
+.border-glow-card::after {
+  inset: -1px;
+  padding: 2px;
+  background:
+    conic-gradient(
+      from calc(var(--cursor-angle) - var(--cone-spread) * 1.1deg),
+      transparent 0deg,
+      var(--glow-c1) calc(var(--cone-spread) * 0.6deg),
+      var(--glow-c2) calc(var(--cone-spread) * 1.1deg),
+      var(--glow-c3) calc(var(--cone-spread) * 1.6deg),
+      transparent calc(var(--cone-spread) * 2.2deg),
+      transparent 360deg
+    );
+  filter: blur(8px);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: clamp(0, calc((var(--edge-proximity) - (100 - var(--edge-sensitivity))) / max(1, var(--edge-sensitivity)) * var(--glow-intensity) * 0.42), 0.42);
+}
+
+/* Light-mode tuning: crisp royal blue & indigo animated border contrast on Arctic Glass */
+[data-theme="light"] .border-glow-card::before {
+  padding: 1.5px;
+  opacity: clamp(0, calc((var(--edge-proximity) - (100 - var(--edge-sensitivity))) / max(1, var(--edge-sensitivity)) * var(--glow-intensity) * 0.96), 0.96);
+}
+
+[data-theme="light"] .border-glow-card::after {
+  opacity: clamp(0, calc((var(--edge-proximity) - (100 - var(--edge-sensitivity))) / max(1, var(--edge-sensitivity)) * var(--glow-intensity) * 0.44), 0.44);
+}
+
+.border-glow-card__inner {
+  position: relative;
+  z-index: 1;
+  border-radius: inherit;
+  width: 100%;
+  height: 100%;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .border-glow-card::before,
+  .border-glow-card::after {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .border-glow-card::before,
+  .border-glow-card::after {
+    transition: none;
+  }
+}

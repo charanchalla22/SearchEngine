@@ -1,0 +1,170 @@
+@layer components {
+  .specular-button {
+    --spec-radius: 18px;
+    --spec-tint: #ffffff;
+    --spec-tint-opacity: 0.04;
+    --spec-text: #f5f5f5;
+    --spec-line: #ffffff;
+    --spec-base: #525252;
+    --spec-intensity: 1;
+    --spec-idle: 0.35;
+    --spec-thickness: 1.2px;
+    --spec-glow: 1;
+    --spec-angle: -40deg;
+    --spec-size: 10deg;
+    --spec-fade: 34deg;
+    --spec-active: 0.35;
+    --spec-px: 50%;
+    --spec-py: 50%;
+
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: var(--spec-radius);
+    color: var(--spec-text);
+    cursor: pointer;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      filter 220ms ease;
+  }
+}
+
+.specular-button--sm {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.875rem;
+}
+
+.specular-button--md {
+  padding: 0.625rem 1.25rem;
+  font-size: 0.9375rem;
+}
+
+.specular-button--lg {
+  padding: 0.875rem 1.75rem;
+  font-size: 1rem;
+}
+
+.specular-button__tint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    220px circle at var(--spec-px) var(--spec-py),
+    color-mix(in srgb, var(--spec-tint) calc(var(--spec-tint-opacity) * 280%), transparent),
+    color-mix(in srgb, var(--spec-tint) calc(var(--spec-tint-opacity) * 100%), transparent) 52%,
+    transparent 78%
+  );
+  opacity: calc(0.45 + var(--spec-active) * 0.55);
+  transition: opacity 240ms ease;
+}
+
+.specular-button__rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--spec-thickness);
+  pointer-events: none;
+  z-index: 2;
+  background:
+    conic-gradient(
+      from calc(var(--spec-angle) - var(--spec-size) - var(--spec-fade)),
+      transparent 0deg,
+      color-mix(in srgb, var(--spec-line) calc(var(--spec-active) * var(--spec-intensity) * 95%), transparent) var(--spec-fade),
+      color-mix(in srgb, var(--spec-line) calc(var(--spec-active) * var(--spec-intensity) * 100%), transparent) calc(var(--spec-fade) + var(--spec-size)),
+      transparent calc(var(--spec-fade) + var(--spec-size) + var(--spec-fade)),
+      transparent 360deg
+    ),
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--spec-base) 42%, transparent),
+      color-mix(in srgb, var(--spec-base) 16%, transparent) 50%,
+      color-mix(in srgb, var(--spec-base) 32%, transparent)
+    );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  transition: opacity 220ms ease;
+}
+
+.specular-button__glow {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: calc(var(--spec-thickness) + 2px);
+  pointer-events: none;
+  z-index: 1;
+  background: conic-gradient(
+    from calc(var(--spec-angle) - var(--spec-size) - var(--spec-fade)),
+    transparent 0deg,
+    color-mix(in srgb, var(--spec-line) calc(var(--spec-active) * var(--spec-glow) * 42%), transparent) var(--spec-fade),
+    color-mix(in srgb, var(--spec-line) calc(var(--spec-active) * var(--spec-glow) * 58%), transparent) calc(var(--spec-fade) + var(--spec-size)),
+    transparent calc(var(--spec-fade) + var(--spec-size) + var(--spec-fade)),
+    transparent 360deg
+  );
+  filter: blur(6px);
+  opacity: calc(var(--spec-active) * var(--spec-glow) * 0.65);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.specular-button__content {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}
+
+.specular-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.specular-button:focus-visible {
+  outline: 2px solid var(--accent, #3b82f6);
+  outline-offset: 2px;
+}
+
+/* Enhanced contrast for light-mode moving royal-blue / indigo specular borders */
+[data-theme="light"] .specular-button--royal-border .specular-button__rim {
+  padding: max(var(--spec-thickness), 2px);
+  opacity: 1;
+}
+
+[data-theme="light"] .specular-button--royal-border .specular-button__glow {
+  opacity: calc(var(--spec-active) * var(--spec-glow) * 0.85);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .specular-button__glow {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .specular-button,
+  .specular-button__tint,
+  .specular-button__rim {
+    transition: none;
+  }
+}
